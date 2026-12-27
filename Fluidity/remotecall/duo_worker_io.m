@@ -678,18 +678,11 @@ void RCDuoWorkerIOClose(RCDuoWorkerIO *io) {
 }
 
 static BOOL RCIOIsKernelPointer(uint64_t value) {
-    uint64_t normalized = value | kDuoWorkerTagMask;
-    return value != 0 &&
-        (normalized & UINT64_C(0xfffffc0000000000)) ==
-            UINT64_C(0xfffffc0000000000) &&
-        (value & kDuoWorkerVASign) != 0;
+    return RCDuoWorkerIsKernelPointer(value);
 }
 
 static uint64_t RCIOPointerForAccess(uint64_t raw) {
-    if (RCIOIsKernelPointer(raw)) return raw;
-    uint64_t value = raw & kDuoWorkerVAMask;
-    if (value & kDuoWorkerVASign) value |= ~kDuoWorkerVAMask;
-    return (value & ~kDuoWorkerTagMask) | (raw & kDuoWorkerTagMask);
+    return RCDuoWorkerCanonicalizePointer(raw);
 }
 
 static BOOL RCIOWorkerRead64(uint64_t address, uint64_t *value,

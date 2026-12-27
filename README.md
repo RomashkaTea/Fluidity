@@ -13,6 +13,10 @@ pairs with a verified offset table:
 | iPhone Duo (`iPhone19,4`) | 27.1 | `24A94425` |
 | iPhone 18 Pro (`iPhone19,2`) | 27.0.1 | `24A446` |
 | iPhone 17 Pro (`iPhone18,1`) | 27.2.1 | `24B156` |
+| iPhone 15 Pro Max (`iPhone16,2`) | 27.0.1 | `24A446` |
+
+On `iPhone16,2` / `24A446`, the `proc_task` and `thread_ro` task offsets are
+resolved from the live kernel at runtime.
 
 ## Usage
 
