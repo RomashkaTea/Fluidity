@@ -986,6 +986,28 @@ static BOOL RCReplyException(RCDuoExceptionMessage *message,
     return NO;
 }
 
+static const mach_msg_timeout_t kRCDuoExceptionWaitTimeoutMs = 180000;
+
+static BOOL RCWaitExceptionLogged(mach_port_t port,
+                                  RCDuoExceptionMessage *message,
+                                  mach_msg_timeout_t timeout,
+                                  NSError **error, NSString *label,
+                                  krw_log_block_t logger) {
+    RCLog(logger, @"RC DUO WAIT begin label=%@ timeout_ms=%u",
+          label, (unsigned)timeout);
+    if (!RCWaitException(port, message, timeout, error, label)) {
+        RCLog(logger, @"RC DUO WAIT fail label=%@ timeout_ms=%u error=%@",
+              label, (unsigned)timeout,
+              (error && *error) ? (*error).localizedDescription : @"unknown");
+        return NO;
+    }
+    RCLog(logger,
+          @"RC DUO WAIT done label=%@ exception=%u code0=0x%016llx code_count=%u",
+          label, message->exception,
+          message->codeCount ? message->code[0] : 0, message->codeCount);
+    return YES;
+}
+
 static BOOL RCReadSavedStateSparse(uint64_t kernelThread,
                                    uint64_t *savedStateAddress,
                                    RCDuoSavedStateHead *head,
@@ -2334,8 +2356,9 @@ static BOOL RCDuoRemoteDispatch(
     *pendingActive = NO;
 
     RCDuoExceptionMessage next = {0};
-    if (!RCWaitException(exceptionPort, &next, MACH_MSG_TIMEOUT_NONE,
-                         error, label)) return NO;
+    if (!RCWaitExceptionLogged(exceptionPort, &next,
+                               kRCDuoExceptionWaitTimeoutMs,
+                               error, label, logger)) return NO;
     *pending = next;
     *pendingActive = YES;
     BOOL valid = next.exception == EXC_BAD_ACCESS && next.codeCount >= 2 &&
@@ -3238,8 +3261,9 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
     RCLog(logger, @"RC DUO INJECT ast=0x%x code=0x%016llx state=issued",
           RCASTGuard, guardCode);
 
-    if (!RCWaitException(exceptionPort, &firstException, 10000,
-                         &operationError, @"SpringBoard EXC_GUARD")) {
+    if (!RCWaitExceptionLogged(exceptionPort, &firstException, 10000,
+                               &operationError, @"SpringBoard EXC_GUARD",
+                               logger)) {
         goto cleanup;
     }
     firstExceptionReceived = YES;
@@ -3271,6 +3295,23 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
             firstException.state.pc, firstException.state.sp,
             firstException.state.flags]);
         goto cleanup;
+    }
+
+    /* iPhone16,2 / 24A446 uses the composed exact-write path, whose
+     * write64ExactAtAddress sleeps 1200 ms per store (zeroMapCount == 2).
+     * The setup phase has to close its bulk read session before the TRO dance,
+     * but once the target thread is parked in its first exception the session
+     * can be opened again. Every exception reply then clears thread_options
+     * through krw_kwrite64_observed instead of paying the exact-write delay
+     * on every RemoteCall; otherwise the animation-settings sequence is far
+     * longer than SpringBoard's watchdog window. */
+    if (KRWDuoRemoteCallCurrentTarget() ==
+            KRWDuoRemoteCallTarget24A446H18Phone16) {
+        if (!RCReadSessionBegin(&operationError,
+                                @"remote-call animation")) goto cleanup;
+        readSessionOpen = YES;
+        RCLog(logger,
+              @"RC DUO BULK_SESSION opened=1 purpose=animation-settings target=iPhone16,2");
     }
 
     RCDuoThreadState callState = firstException.state;
@@ -3309,9 +3350,10 @@ static BOOL RCRunDuoRemoteCall(const RCDuoAnimSpeedOptions *animOptions,
 
     // Once execution has been dispatched, this port must remain actively
     // serviced until the target parks at the return sentinel.
-    if (!RCWaitException(exceptionPort, &returnException,
-                         MACH_MSG_TIMEOUT_NONE,
-                         &operationError, @"SpringBoard getpid return")) {
+    if (!RCWaitExceptionLogged(exceptionPort, &returnException,
+                               kRCDuoExceptionWaitTimeoutMs,
+                               &operationError, @"SpringBoard getpid return",
+                               logger)) {
         goto cleanup;
     }
     returnExceptionReceived = YES;
