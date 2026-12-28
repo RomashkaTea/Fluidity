@@ -6,6 +6,7 @@
 #import "remotecall/duo_worker_io.h"
 
 #import <sys/sysctl.h>
+#import <sys/time.h>
 
 static NSString *const kFluidityBootSessionKey = @"FluidityAppliedBootSession";
 static NSString *const kFluiditySpringBoardPIDKey = @"FluidityAppliedSpringBoardPID";
@@ -40,11 +41,23 @@ static NSString *FluidityBootSession(void)
 {
     char value[128] = {0};
     size_t size = sizeof(value) - 1;
-    if (sysctlbyname("kern.bootsessionuuid", value, &size, NULL, 0) != 0) {
-        return @"";
+    if (sysctlbyname("kern.bootsessionuuid", value, &size, NULL, 0) == 0) {
+        value[sizeof(value) - 1] = '\0';
+        if (strlen(value) > 0) {
+            NSString *session = [NSString stringWithUTF8String:value];
+            if (session.length) return session;
+        }
     }
-    value[sizeof(value) - 1] = '\0';
-    return [NSString stringWithUTF8String:value] ?: @"";
+    // Some sandboxes do not expose kern.bootsessionuuid; boot time is a
+    // sufficient boot-scoped identity when it is unavailable.
+    struct timeval bootTime = {0};
+    size = sizeof(bootTime);
+    if (sysctlbyname("kern.boottime", &bootTime, &size, NULL, 0) == 0 &&
+        size == sizeof(bootTime) && bootTime.tv_sec > 0) {
+        return [NSString stringWithFormat:@"boot-%lld-%d",
+            (long long)bootTime.tv_sec, (int)bootTime.tv_usec];
+    }
+    return @"";
 }
 
 static double FluidityClampSpeed(double value)
@@ -230,8 +243,9 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
                                        &previousHome);
         }
         FluidityLog([NSString stringWithFormat:
-            @"SpringBoard pid=%d previous open=%.3f close=%.3f home=%.3f",
-            springBoardPID, previousOpen, previousClose, previousHome]);
+            @"SpringBoard pid=%d boot=%@ previous open=%.3f close=%.3f home=%.3f",
+            springBoardPID, bootSession, previousOpen, previousClose,
+            previousHome]);
 
         BOOL passed = RunAnimationSpeed(
             enabled, openSpeed, closeSpeed,
