@@ -64,4 +64,11 @@ KRWTargetProfileFind(NSString *machine, NSString *build);
 
 FOUNDATION_EXPORT NSString *KRWTargetProfileName(const KRWTargetProfile *profile);
 
+/// YES when the profile carries at least one kernel-I/O capability.
+///
+/// Profiles whose carriers have not been calibrated for their exact
+/// kernelcache are registered with KRWCapabilityPersistentLifecycle only: the
+/// app can name them, and krw_init refuses to run them.
+FOUNDATION_EXPORT BOOL KRWTargetProfileIsArmed(const KRWTargetProfile *_Nullable profile);
+
 NS_ASSUME_NONNULL_END

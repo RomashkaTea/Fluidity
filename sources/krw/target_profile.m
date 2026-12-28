@@ -644,6 +644,63 @@ static const KRWTargetProfile kProfiles[] = {
             "2b75edc7f48c90260ede274c2934d835d4e3f9b918fd11e82a9aca9c5af44d63",
         .zeroMapCount = 1,
     },
+    {
+        // iPhone 14 Pro Max (iPhone15,3, D74AP) / iOS 27.2 (24B119).
+        //
+        // REGISTERED, NOT ARMED.  The 24B119 kernelcache in this device's IPSW
+        // is not the iPhone15,4 image, and none of that entry's geometry
+        // transfers: 66,732,032 bytes against 69,058,560, macho sha256
+        // 9e9fad8e13b5a4ba4c0628372e983e372155a33f4cf7ca9ac258c459c9e3beab
+        // against 8837159d..., __TEXT_EXEC at 0xfffffff008150000 instead of
+        // 0xfffffff0081f4000, __DATA at 0xfffffff00ac90000 instead of
+        // 0xfffffff00aec0000.  Reusing the iPhone15,4 numbers would put
+        // traceRingBase, traceRingCounter and scratchBase past the end of this
+        // image (its last segment ends at 0xfffffff00afa8000) and the
+        // host_statistics64 / bulk slots inside __LINKEDIT.
+        //
+        // staticKernelBase and imageSize are measured from that kernelcache
+        // (__PRELINK_TEXT base and last segment end).  Everything else stays
+        // zero until the exact-build addresses are derived; the capability set
+        // omits every carrier bit, so krw_init refuses this profile instead of
+        // arming it over another kernel's addresses.
+        .identifier = "iphone15,3-24B119",
+        .machine = "iPhone15,3",
+        .build = "24B119",
+        .capabilities = KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffff00700c000ULL,
+        .imageSize = 0x3fa4000ULL,
+    },
+    {
+        // iPad Pro 12.9-inch (5th generation, 2021, M1) - iPad13,8 (Wi-Fi) and
+        // iPad13,9 (Wi-Fi + Cellular), J522AP / J522xAP, t8103, iOS 27.0.1
+        // (24A446).
+        //
+        // REGISTERED, NOT ARMED.  The 24A446 kernelcache in this device's IPSW
+        // (kernelcache.release.ipad13, 76,513,280 bytes unwrapped, sha256
+        // d6715b5884f85814e9a13420de892903780f9ecc3adc5f4a3f8e7753e42987c2)
+        // is a 64-bit-KVA image: __PRELINK_TEXT at 0xfffffe000700c000, last
+        // segment ending at 0xfffffe000b8fc000.  The only other M-series entry
+        // in this table (iPad16,1 / 24B156) is a 39-bit-KVA image, so none of
+        // its geometry applies here - the two values below are measured from
+        // the 24A446 image itself.  The ANE carriers and the RemoteCall globals
+        // are still missing, so the entry stays unarmed.
+        .identifier = "ipad13,8-24A446",
+        .machine = "iPad13,8",
+        .build = "24A446",
+        .capabilities = KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffe000700c000ULL,
+        .imageSize = 0x48f8000ULL,
+    },
+    {
+        // iPad13,9 is the Wi-Fi + Cellular sibling of iPad13,8: same board
+        // family, same 24A446 kernelcache, same registered-not-armed state.
+        .identifier = "ipad13,9-24A446",
+        .machine = "iPad13,9",
+        .build = "24A446",
+        .capabilities = KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffe000700c000ULL,
+        .imageSize = 0x48f8000ULL,
+    },
 };
 
 const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
@@ -660,4 +717,17 @@ const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
 
 NSString *KRWTargetProfileName(const KRWTargetProfile *profile) {
     return profile ? @(profile->identifier) : @"unsupported";
+}
+
+BOOL KRWTargetProfileIsArmed(const KRWTargetProfile *profile) {
+    if (!profile) return NO;
+    // Any bit that lets the engine touch kernel memory means the profile has
+    // been calibrated against its exact kernelcache.  PersistentLifecycle on
+    // its own only describes how a session would live, not what it may touch.
+    const uint64_t kernelIO = KRWCapabilityBootKCRead |
+        KRWCapabilityBootKCWrite |
+        KRWCapabilityTransientZeroWrite |
+        KRWCapabilityArbitraryMappedRead |
+        KRWCapabilityArbitraryMappedWrite;
+    return (profile->capabilities & kernelIO) != 0 ? YES : NO;
 }
