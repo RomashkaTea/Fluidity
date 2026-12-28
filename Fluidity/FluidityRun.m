@@ -5,6 +5,14 @@
 #import "remotecall/duo_milestone.h"
 #import "remotecall/duo_worker_io.h"
 
+#import <sys/sysctl.h>
+
+static NSString *const kFluidityBootSessionKey = @"FluidityAppliedBootSession";
+static NSString *const kFluiditySpringBoardPIDKey = @"FluidityAppliedSpringBoardPID";
+static NSString *const kFluidityAppliedOpenKey = @"FluidityAppliedOpenSpeed";
+static NSString *const kFluidityAppliedCloseKey = @"FluidityAppliedCloseSpeed";
+static NSString *const kFluidityAppliedHomeKey = @"FluidityAppliedHomeSpeed";
+
 static void FluidityLog(NSString *line)
 {
     NSLog(@"[Fluidity] %@", line);
@@ -28,6 +36,76 @@ static void FluidityLog(NSString *line)
     }
 }
 
+static NSString *FluidityBootSession(void)
+{
+    char value[128] = {0};
+    size_t size = sizeof(value) - 1;
+    if (sysctlbyname("kern.bootsessionuuid", value, &size, NULL, 0) != 0) {
+        return @"";
+    }
+    value[sizeof(value) - 1] = '\0';
+    return [NSString stringWithUTF8String:value] ?: @"";
+}
+
+static double FluidityClampSpeed(double value)
+{
+    if (value != value || value <= 0.0) return 1.0;
+    if (value < 0.15) return 0.15;
+    if (value > 3.0) return 3.0;
+    return value;
+}
+
+// Previous multipliers are only valid while both the boot session and the
+// SpringBoard process that received them are still alive. Otherwise SpringBoard
+// has reloaded stock values and the baseline is 1.0.
+static void FluidityLoadPreviousSpeeds(NSString *bootSession,
+                                       pid_t springBoardPID,
+                                       double *openOut, double *closeOut,
+                                       double *homeOut)
+{
+    *openOut = 1.0;
+    *closeOut = 1.0;
+    *homeOut = 1.0;
+    if (!bootSession.length || springBoardPID <= 1) return;
+
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *savedSession = [defaults stringForKey:kFluidityBootSessionKey];
+    NSInteger savedPID = [defaults integerForKey:kFluiditySpringBoardPIDKey];
+    double savedOpen = [defaults doubleForKey:kFluidityAppliedOpenKey];
+    double savedClose = [defaults doubleForKey:kFluidityAppliedCloseKey];
+    double savedHome = [defaults doubleForKey:kFluidityAppliedHomeKey];
+    BOOL valid = [savedSession isEqualToString:bootSession] &&
+        savedPID == (NSInteger)springBoardPID &&
+        savedOpen >= 0.15 && savedOpen <= 3.0 &&
+        savedClose >= 0.15 && savedClose <= 3.0 &&
+        savedHome >= 0.15 && savedHome <= 3.0;
+    if (!valid) return;
+    *openOut = savedOpen;
+    *closeOut = savedClose;
+    *homeOut = savedHome;
+}
+
+static void FluidityStoreAppliedSpeeds(NSString *bootSession,
+                                       pid_t springBoardPID,
+                                       double openSpeed, double closeSpeed,
+                                       BOOL syncHome,
+                                       double previousHomeSpeed)
+{
+    if (!bootSession.length || springBoardPID <= 1) return;
+    openSpeed = FluidityClampSpeed(openSpeed);
+    closeSpeed = FluidityClampSpeed(closeSpeed);
+    double homeSpeed = syncHome ?
+        (openSpeed + closeSpeed) * 0.5 :
+        FluidityClampSpeed(previousHomeSpeed);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setObject:bootSession forKey:kFluidityBootSessionKey];
+    [defaults setInteger:(NSInteger)springBoardPID
+                  forKey:kFluiditySpringBoardPIDKey];
+    [defaults setDouble:openSpeed forKey:kFluidityAppliedOpenKey];
+    [defaults setDouble:closeSpeed forKey:kFluidityAppliedCloseKey];
+    [defaults setDouble:homeSpeed forKey:kFluidityAppliedHomeKey];
+}
+
 static void ReportRemoteCallStage(void (^report)(FluidityPhase),
                                   NSInteger stage)
 {
@@ -41,7 +119,11 @@ static void ReportRemoteCallStage(void (^report)(FluidityPhase),
 }
 
 static BOOL RunAnimationSpeed(BOOL enabled, double openSpeed,
-                              double closeSpeed, BOOL syncHome,
+                              double closeSpeed,
+                              double previousOpenSpeed,
+                              double previousCloseSpeed,
+                              double previousHomeSpeed,
+                              BOOL syncHome,
                               void (^report)(FluidityPhase))
 {
     RCDuoWorkerIOPrepareLocalToken();
@@ -54,7 +136,9 @@ static BOOL RunAnimationSpeed(BOOL enabled, double openSpeed,
     BOOL connected = RCDuoWorkerIOConnect(&io, NULL, &error);
     BOOL attached = connected && krw_duo_attach_worker_io(&io, &error);
     BOOL passed = attached && krw_duo_apply_animation_speed(
-        enabled, openSpeed, closeSpeed, syncHome, ^(NSInteger stage) {
+        enabled, openSpeed, closeSpeed,
+        previousOpenSpeed, previousCloseSpeed, previousHomeSpeed,
+        syncHome, ^(NSInteger stage) {
             ReportRemoteCallStage(report, stage);
         }, ^(NSString *line) {
             FluidityLog(line);
@@ -119,7 +203,7 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
         if (!RCDemoResolveTarget(&layoutError) ||
             RCDemoCurrentTarget() != RCDemoTargetDuo) {
             FluidityLog([NSString stringWithFormat:
-                @"animation speed requires a resolved 42-bit Duo RemoteCall layout: %@",
+                @"animation speed requires a resolved 42-bit RemoteCall layout: %@",
                 layoutError ?: @"non-Duo target"]);
             int cleanup = krw_deinit();
             if (cleanup != KRWStatusOK) {
@@ -137,8 +221,26 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
             layout->task_threads, layout->thread_t_tro, layout->thread_ast,
             layout->thread_ctid, layout->task_exc_guard]);
 
-        BOOL passed = RunAnimationSpeed(enabled, openSpeed, closeSpeed,
-                                        syncHome, report);
+        pid_t springBoardPID = RCDemoPIDForName("SpringBoard");
+        NSString *bootSession = FluidityBootSession();
+        double previousOpen = 1.0, previousClose = 1.0, previousHome = 1.0;
+        if (springBoardPID > 1) {
+            FluidityLoadPreviousSpeeds(bootSession, springBoardPID,
+                                       &previousOpen, &previousClose,
+                                       &previousHome);
+        }
+        FluidityLog([NSString stringWithFormat:
+            @"SpringBoard pid=%d previous open=%.3f close=%.3f home=%.3f",
+            springBoardPID, previousOpen, previousClose, previousHome]);
+
+        BOOL passed = RunAnimationSpeed(
+            enabled, openSpeed, closeSpeed,
+            previousOpen, previousClose, previousHome, syncHome, report);
+        if (passed && enabled && springBoardPID > 1) {
+            FluidityStoreAppliedSpeeds(bootSession, springBoardPID,
+                                       openSpeed, closeSpeed, syncHome,
+                                       previousHome);
+        }
         if (krw_duo_worker_io_quarantined()) {
             FluidityLog(
                 @"KRW cleanup skipped because RemoteCall retained an unsafe worker; reboot required");

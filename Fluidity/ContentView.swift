@@ -126,7 +126,7 @@ struct ContentView: View {
                 .controlSize(.large)
                 .disabled(isRunning)
             } footer: {
-                Text("Applies live to SpringBoard via RemoteCall without respring. Requires a supported 42-bit arm64e.x1 build. You can re-apply while Fluidity remains open; if a later apply fails, reboot and try again.")
+                Text("Applies live to SpringBoard via RemoteCall without respring. Requires a supported device and iOS build. You can re-apply while Fluidity remains open; if a later apply fails, reboot and try again.")
             }
 
             if phase != .idle {

@@ -9,8 +9,8 @@ the exact kernelcache and live hardware state.
 
 ## Supported devices
 
-Animation settings use the resolved 42-bit arm64e.x1 ("Duo") RemoteCall path
-with the verified socket carrier. Tested device/build pairs:
+Animation settings use the resolved 42-bit RemoteCall path with the verified
+socket carrier. Tested device/build pairs:
 
 | Device | iOS version | Build |
 | --- | --- | --- |

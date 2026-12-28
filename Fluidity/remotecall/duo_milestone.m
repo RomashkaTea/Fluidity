@@ -1991,6 +1991,9 @@ typedef struct {
     BOOL enabled;
     double openSpeed;
     double closeSpeed;
+    double previousOpenSpeed;
+    double previousCloseSpeed;
+    double previousHomeSpeed;
     BOOL syncHome;
 } RCDuoAnimSpeedOptions;
 
@@ -1998,6 +2001,13 @@ static double RCDuoClampAnimSpeed(double value) {
     if (value != value || value <= 0.0) return 1.0;
     if (value < 0.15) return 0.15;
     if (value > 3.0) return 3.0;
+    return value;
+}
+
+static double RCDuoClampAnimDivisor(double value) {
+    if (value != value || value <= 0.0) return 1.0;
+    if (value < 0.05) return 0.05;
+    if (value > 20.0) return 20.0;
     return value;
 }
 
@@ -2245,7 +2255,16 @@ static BOOL RCDuoApplyAnimationSpeed(
 
     double openSpeed = RCDuoClampAnimSpeed(options->openSpeed);
     double closeSpeed = RCDuoClampAnimSpeed(options->closeSpeed);
+    double previousOpen = RCDuoClampAnimSpeed(options->previousOpenSpeed);
+    double previousClose = RCDuoClampAnimSpeed(options->previousCloseSpeed);
+    double previousHome = RCDuoClampAnimSpeed(options->previousHomeSpeed);
     double homeSpeed = (openSpeed + closeSpeed) * 0.5;
+    // SpringBoard's current response values may already include an earlier
+    // Fluidity apply. Divide the current values by the delta between the new
+    // and previously applied speeds so repeated applies stay absolute.
+    double openDivisor = RCDuoClampAnimDivisor(openSpeed / previousOpen);
+    double closeDivisor = RCDuoClampAnimDivisor(closeSpeed / previousClose);
+    double homeDivisor = RCDuoClampAnimDivisor(homeSpeed / previousHome);
     BOOL syncHome = options->syncHome;
 
     uint64_t objcMsgSend = (uint64_t)(uintptr_t)dlsym(
@@ -2307,11 +2326,11 @@ static BOOL RCDuoApplyAnimationSpeed(
         RC_ANIM_APPEND(blob, offHomeKeys[index], keyPath);
     }
     char speedText[64] = {0};
-    snprintf(speedText, sizeof(speedText), "%.17g", openSpeed);
+    snprintf(speedText, sizeof(speedText), "%.17g", openDivisor);
     RC_ANIM_APPEND(blob, offOpenSpeed, speedText);
-    snprintf(speedText, sizeof(speedText), "%.17g", closeSpeed);
+    snprintf(speedText, sizeof(speedText), "%.17g", closeDivisor);
     RC_ANIM_APPEND(blob, offCloseSpeed, speedText);
-    snprintf(speedText, sizeof(speedText), "%.17g", homeSpeed);
+    snprintf(speedText, sizeof(speedText), "%.17g", homeDivisor);
     RC_ANIM_APPEND(blob, offHomeSpeed, speedText);
 #undef RC_ANIM_APPEND
 
@@ -2474,11 +2493,17 @@ static BOOL RCDuoApplyAnimationSpeed(
             ++applied;
         }
     }
+    if (applied == 0) {
+        if (error) *error = RCError(182,
+            @"no SpringBoard animation settings were updated");
+        return NO;
+    }
     if (progress) progress(2);
     RCLog(logger,
-        @"RC DUO ANIM_SPEED PASS enabled=1 open=%.2f close=%.2f sync_home=%d applied=%u skipped=%u anim_settings=0x%016llx",
-        openSpeed, closeSpeed, syncHome ? 1 : 0, applied, skipped,
-        animSettings);
+        @"RC DUO ANIM_SPEED PASS enabled=1 open=%.3f close=%.3f home=%.3f prev_open=%.3f prev_close=%.3f prev_home=%.3f divisors=%.4f/%.4f/%.4f sync_home=%d applied=%u skipped=%u anim_settings=0x%016llx",
+        openSpeed, closeSpeed, homeSpeed, previousOpen, previousClose,
+        previousHome, openDivisor, closeDivisor, homeDivisor,
+        syncHome ? 1 : 0, applied, skipped, animSettings);
     if (progress) progress(3);
     return YES;
 }
@@ -3404,12 +3429,17 @@ cleanup:
 }
 
 BOOL krw_duo_apply_animation_speed(
-    BOOL enabled, double openSpeed, double closeSpeed, BOOL syncHome,
+    BOOL enabled, double openSpeed, double closeSpeed,
+    double previousOpenSpeed, double previousCloseSpeed,
+    double previousHomeSpeed, BOOL syncHome,
     void (^progress)(NSInteger), krw_log_block_t logger, NSError **error) {
     RCDuoAnimSpeedOptions options = {
         .enabled = enabled,
         .openSpeed = openSpeed,
         .closeSpeed = closeSpeed,
+        .previousOpenSpeed = previousOpenSpeed,
+        .previousCloseSpeed = previousCloseSpeed,
+        .previousHomeSpeed = previousHomeSpeed,
         .syncHome = syncHome,
     };
     return RCRunDuoRemoteCall(&options, progress, logger, error);

@@ -17,10 +17,15 @@ FOUNDATION_EXPORT void krw_duo_detach_worker_io(void);
 FOUNDATION_EXPORT BOOL krw_duo_worker_io_quarantined(void);
 
 /// Applies SpringBoard's live SBFluidSwitcherAnimationSettings response values
-/// through RemoteCall without hooking or respring. Requires a resolved Duo
-/// layout from RCDemoResolveTarget() and the verified socket carrier.
+/// through RemoteCall without hooking or respring. `previous*Speed` describe
+/// the multipliers Fluidity applied earlier in this boot (1.0 when untouched),
+/// so re-applies compute an absolute delta instead of compounding. Requires a
+/// resolved Duo layout from RCDemoResolveTarget() and the verified socket
+/// carrier.
 FOUNDATION_EXPORT BOOL krw_duo_apply_animation_speed(
-    BOOL enabled, double openSpeed, double closeSpeed, BOOL syncHome,
+    BOOL enabled, double openSpeed, double closeSpeed,
+    double previousOpenSpeed, double previousCloseSpeed,
+    double previousHomeSpeed, BOOL syncHome,
     void (^ _Nullable progress)(NSInteger stage),
     krw_log_block_t _Nullable logger,
     NSError **error);
