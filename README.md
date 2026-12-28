@@ -15,6 +15,18 @@ pairs with a verified offset table:
 | iPhone 17 Pro (`iPhone18,1`) | 27.2.1 | `24B156` |
 | iPhone Air (`iPhone18,4`) | 27.2.1 | `24B156` |
 
+## Registered, pending calibration
+
+These device/build pairs have a named profile in the target table, but their
+ANE carriers and RemoteCall globals have not been calibrated against that
+exact kernelcache. The app names the profile, keeps Apply disabled, and
+`krw_init` refuses to run: nothing is read from or written to the kernel.
+
+| Device | iOS version | Build |
+| --- | --- | --- |
+| iPhone 14 Pro Max (`iPhone15,3`) | 27.2 | `24B119` |
+| iPad Pro 12.9-inch 5th gen (`iPad13,8` / `iPad13,9`) | 27.0.1 | `24A446` |
+
 ## Usage
 
 1. Build and install `Fluidity.xcodeproj` on a supported device.

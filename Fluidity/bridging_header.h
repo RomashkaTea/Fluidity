@@ -17,6 +17,22 @@ typedef NS_ENUM(NSInteger, FluidityPhase) {
 /// arm64e.x1 RemoteCall offset table.
 BOOL FluidityIsSupportedDevice(void);
 
+/// Three-state view for the UI.  A device can be registered in the target
+/// table - so the app can name it and explain itself - without being armed,
+/// because its ANE carriers and RemoteCall globals have not been calibrated
+/// for that exact kernelcache yet.
+typedef NS_ENUM(NSInteger, FluiditySupportState) {
+    FluiditySupportStateUnsupported = 0,
+    FluiditySupportStatePendingCalibration = 1,
+    FluiditySupportStateSupported = 2,
+};
+
+FluiditySupportState FluidityCurrentSupportState(void);
+
+/// Profile identifier for the running device/build (for example
+/// "ipad13,8-24A446"), or an empty string when nothing is registered.
+NSString *FluidityCurrentProfileName(void);
+
 /// Runs KASLR, the kernel exploit (via the KRW engine), and then applies
 /// SpringBoard animation speed settings through RemoteCall. Executes on a
 /// background queue; the block is called on that queue and must hop to the
