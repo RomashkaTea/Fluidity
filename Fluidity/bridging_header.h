@@ -13,14 +13,10 @@ typedef NS_ENUM(NSInteger, FluidityPhase) {
     FluidityPhaseRemoteCall3 = 8,  // applying settings... (3/3)
 };
 
-/// YES only on device/build pairs with an exact Terminus profile and an exact
-/// arm64e.x1 RemoteCall offset table.
-BOOL FluidityIsSupportedDevice(void);
-
-/// Runs KASLR, the kernel exploit (via the KRW engine), and then applies
-/// SpringBoard animation speed settings through RemoteCall. Executes on a
-/// background queue; the block is called on that queue and must hop to the
-/// main queue itself.
+/// Runs KASLR, the kernel exploit (via the KRW engine), resolves the live
+/// RemoteCall layout, and then applies SpringBoard animation speed settings
+/// through RemoteCall. Executes on a background queue; the block is called on
+/// that queue and must hop to the main queue itself.
 void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
                                  double closeSpeed, BOOL syncHome,
                                  void (^phase)(FluidityPhase phase));

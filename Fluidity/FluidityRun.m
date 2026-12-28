@@ -1,7 +1,9 @@
 #import "bridging_header.h"
+#import "demo_target.h"
+#import "krw.h"
+#import "krw_private.h"
 #import "remotecall/duo_milestone.h"
 #import "remotecall/duo_worker_io.h"
-#import "krw.h"
 
 static void FluidityLog(NSString *line)
 {
@@ -36,11 +38,6 @@ static void ReportRemoteCallStage(void (^report)(FluidityPhase),
         case 3: report(FluidityPhaseRemoteCall3); break;
         default: break;
     }
-}
-
-BOOL FluidityIsSupportedDevice(void)
-{
-    return krw_duo_remotecall_milestone_is_supported() != NO;
 }
 
 static BOOL RunAnimationSpeed(BOOL enabled, double openSpeed,
@@ -82,8 +79,9 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
 {
     void (^report)(FluidityPhase) = [phase copy];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        if (!FluidityIsSupportedDevice()) {
-            FluidityLog(@"unsupported device or build");
+        if (krw_duo_worker_io_quarantined()) {
+            FluidityLog(
+                @"a previous Duo call retained unsafe kernel state; reboot required");
             report(FluidityPhaseFailed);
             return;
         }
@@ -102,6 +100,12 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
         if (status != KRWStatusOK) {
             FluidityLog([NSString stringWithFormat:@"krw_init failed: %@",
                 krw_last_error()]);
+            int cleanup = krw_deinit();
+            if (cleanup != KRWStatusOK) {
+                FluidityLog([NSString stringWithFormat:
+                    @"KRW cleanup after initialization failure failed: %@",
+                    krw_last_error()]);
+            }
             report(FluidityPhaseFailed);
             return;
         }
@@ -111,8 +115,42 @@ void FluidityApplyAnimationSpeed(BOOL enabled, double openSpeed,
             @"krw ready slide=%#llx base=%#llx",
             info.kernelSlide, info.kernelBase]);
 
+        NSString *layoutError = nil;
+        if (!RCDemoResolveTarget(&layoutError) ||
+            RCDemoCurrentTarget() != RCDemoTargetDuo) {
+            FluidityLog([NSString stringWithFormat:
+                @"animation speed requires a resolved 42-bit Duo RemoteCall layout: %@",
+                layoutError ?: @"non-Duo target"]);
+            int cleanup = krw_deinit();
+            if (cleanup != KRWStatusOK) {
+                FluidityLog([NSString stringWithFormat:@"KRW cleanup failed: %@",
+                    krw_last_error()]);
+            }
+            report(FluidityPhaseFailed);
+            return;
+        }
+
+        const RCDemoLayout *layout = RCDemoCurrentLayout();
+        FluidityLog([NSString stringWithFormat:
+            @"RemoteCall layout=duo va=%u proc_ro=%#x task=%#x threads=%#x tro=%#x ast=%#x ctid=%#x guard=%#x",
+            layout->kernel_va_bits, layout->proc_ro, layout->proc_ro_task,
+            layout->task_threads, layout->thread_t_tro, layout->thread_ast,
+            layout->thread_ctid, layout->task_exc_guard]);
+
         BOOL passed = RunAnimationSpeed(enabled, openSpeed, closeSpeed,
                                         syncHome, report);
+        if (krw_duo_worker_io_quarantined()) {
+            FluidityLog(
+                @"KRW cleanup skipped because RemoteCall retained an unsafe worker; reboot required");
+            passed = NO;
+        } else {
+            int cleanup = krw_deinit();
+            if (cleanup != KRWStatusOK) {
+                FluidityLog([NSString stringWithFormat:@"KRW cleanup failed: %@",
+                    krw_last_error()]);
+                passed = NO;
+            }
+        }
         report(passed ? FluidityPhaseDone : FluidityPhaseFailed);
     });
 }

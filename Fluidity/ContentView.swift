@@ -20,7 +20,6 @@ struct ContentView: View {
     @AppStorage("animSyncHome") private var syncHome = true
     @State private var phase: Phase = .idle
     @State private var autoRunsRemaining = 0
-    @State private var supported = FluidityIsSupportedDevice()
     @State private var showLog = false
 
     private var isRunning: Bool {
@@ -94,18 +93,6 @@ struct ContentView: View {
                 .padding(.vertical, 2)
             }
 
-            if !supported {
-                Section {
-                    Label("Unsupported device or build", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("Fluidity supports iPhone19,4 / 24A94425, iPhone19,2 / 24A446, iPhone18,1 / 24B156, and iPhone18,4 (iPhone Air) / 24B156.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    Text("Compatibility")
-                }
-            }
-
             Section {
                 Toggle("Enable", isOn: $enabled)
                     .disabled(isRunning)
@@ -137,9 +124,9 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(isRunning || !supported)
+                .disabled(isRunning)
             } footer: {
-                Text("Applies live to SpringBoard via RemoteCall without respring. You can re-apply while Fluidity remains open; if a later apply fails, reboot and try again.")
+                Text("Applies live to SpringBoard via RemoteCall without respring. Requires a supported 42-bit arm64e.x1 build. You can re-apply while Fluidity remains open; if a later apply fails, reboot and try again.")
             }
 
             if phase != .idle {
@@ -169,7 +156,6 @@ struct ContentView: View {
         .navigationTitle("Fluidity")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            supported = FluidityIsSupportedDevice()
             applyArgumentOverrides()
             if CommandLine.arguments.contains("--auto-run") {
                 // Give the first frame a moment to render before starting.
@@ -239,7 +225,7 @@ struct ContentView: View {
     }
 
     private func runAnimationSpeed() {
-        guard !isRunning, supported else { return }
+        guard !isRunning else { return }
         phase = .kaslr
         showLog = false
         UIApplication.shared.isIdleTimerDisabled = true

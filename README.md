@@ -3,10 +3,14 @@
 Fluidity is a focused iOS app for tuning SpringBoard's app open/close animation
 speed live. It uses the Terminus kernel exploit.
 
+The engine is synced with upstream Terminus main (`b13ceb9`). Kernel addresses,
+ANE carrier geometry, and the RemoteCall layout are resolved at runtime from
+the exact kernelcache and live hardware state.
+
 ## Supported devices
 
-Animation settings are available only on the exact device/build
-pairs with a verified offset table:
+Animation settings use the resolved 42-bit arm64e.x1 ("Duo") RemoteCall path
+with the verified socket carrier. Tested device/build pairs:
 
 | Device | iOS version | Build |
 | --- | --- | --- |
@@ -22,10 +26,10 @@ pairs with a verified offset table:
    are slower and smoother, higher values are faster).
 3. Tap **Apply to SpringBoard**.
 
-Fluidity resolves KASLR, initializes the kernel read/write primitive, connects
-to its in-process foreground worker, and uses RemoteCall to divide SpringBoard's
-live `SBFluidSwitcherAnimationSettings` response values by the chosen speed. No
-respring is required.
+Fluidity resolves KASLR, initializes the kernel read/write primitive, resolves
+the live RemoteCall layout, connects to its in-process foreground worker, and
+uses RemoteCall to divide SpringBoard's live `SBFluidSwitcherAnimationSettings`
+response values by the chosen speed. No respring is required.
 
 You can change values and apply again while Fluidity remains open. If an apply
 fails, reboot before retrying. A log is written to `Documents/Fluidity.log` and
@@ -42,10 +46,10 @@ can be viewed from the Status section of the app.
 
 - `Fluidity/FluidityApp.swift`, `ContentView.swift` — SwiftUI interface
 - `Fluidity/FluidityRun.m`, `bridging_header.h` — apply pipeline and UI phases
+- `Fluidity/demo_target.{h,m}`, `remotecall/layout.h` — runtime RemoteCall layout resolver
 - `Fluidity/remotecall/duo_milestone.{h,m}` — RemoteCall core and animation-speed logic
 - `Fluidity/remotecall/duo_worker_io.{h,m}` — authenticated worker I/O
-- `Fluidity/remotecall/offsets_24a94425.h` — exact x1 target layouts
-- `sources/krw`, `sources/kaslr` — Terminus kernel read/write and KASLR recovery
+- `sources/krw`, `sources/kaslr` — Terminus kernel read/write, runtime layout derivation and KASLR recovery
 - `resources/` — ANE HWX templates
 - `third_party/` — libgrabkernel2 and partial (MIT)
 
